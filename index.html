@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Space Invaders – Retro & Gestensteuerung</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    canvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background,#0b0f19)] text-[var(--foreground,#f4f4f5)] antialiased min-h-screen flex flex-col items-center justify-center p-3 sm:p-6">
+  <div class="w-full max-w-3xl bg-[var(--card,#131a29)] border border-[var(--border,#27324a)] rounded-xl p-3 sm:p-5 shadow-lg space-y-3">
+    <!-- Header / HUD -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border,#27324a)]">
+      <div class="flex items-center gap-3">
+        <h1 class="text-base sm:text-lg font-bold tracking-wider uppercase font-mono">Space Invaders</h1>
+        <span id="waveBadge" class="text-xs font-mono px-2 py-0.5 rounded bg-[var(--secondary,#1f293d)] text-[var(--secondary-foreground,#e4e4e7)]">WAVE 1</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="camBtn" type="button" class="text-xs font-mono px-2.5 py-1 rounded border border-[var(--border,#27324a)] hover:bg-[var(--secondary,#1f293d)] transition cursor-pointer">
+          📷 Gesten: AUS
+        </button>
+        <button id="soundBtn" type="button" class="text-xs font-mono px-2.5 py-1 rounded border border-[var(--border,#27324a)] hover:bg-[var(--secondary,#1f293d)] transition cursor-pointer">
+          🔊 Sound: AN
+        </button>
+        <button id="pauseBtn" type="button" class="text-xs font-mono px-2.5 py-1 rounded border border-[var(--border,#27324a)] hover:bg-[var(--secondary,#1f293d)] transition cursor-pointer">
+          ⏸ Pause
+        </button>
+        <button id="restartBtn" type="button" class="text-xs font-mono px-2.5 py-1 rounded bg-[var(--primary,#39ff14)] text-[var(--primary-foreground,#000000)] font-bold hover:opacity-90 transition cursor-pointer">
+          ↻ Neu
+        </button>
+      </div>
+    </div>
+
+    <!-- Webcam Status Banner (only visible when active or error) -->
+    <div id="camStatus" class="hidden text-xs font-mono px-3 py-2 rounded-lg border border-[var(--border,#27324a)] bg-black/30 flex items-center justify-between gap-2">
+      <span id="camStatusText">Kamera wird initialisiert...</span>
+      <span id="gestureReadout" class="font-bold text-[#39ff14]"></span>
+    </div>
+
+    <!-- Scorebar -->
+    <div class="flex items-center justify-between text-xs sm:text-sm font-mono tabular-nums px-1">
+      <div>SCORE: <span id="scoreEl" class="font-bold">0000</span></div>
+      <div>HI-SCORE: <span id="hiScoreEl" class="font-bold">0000</span></div>
+      <div>LIVES: <span id="livesEl" class="font-bold text-emerald-400">▲ ▲ ▲</span></div>
+    </div>
+
+    <!-- Main Play Area + Optional Webcam Preview -->
+    <div class="relative w-full bg-[#06080c] rounded-lg overflow-hidden border border-[var(--border,#27324a)] flex justify-center">
+      <canvas id="gameCanvas" width="600" height="520" class="w-full h-auto max-h-[70vh] block"></canvas>
+
+      <!-- Mirrored Webcam Mini-Preview (top-right corner when enabled) -->
+      <div id="camBox" class="hidden absolute top-2 right-2 w-36 sm:w-44 rounded-lg overflow-hidden border border-[#39ff14]/60 bg-black/80 shadow-md pointer-events-none">
+        <video id="camVideo" autoplay playsinline muted class="hidden"></video>
+        <canvas id="camCanvas" width="320" height="240" class="w-full h-auto block"></canvas>
+        <div class="text-[10px] font-mono text-center py-0.5 bg-black/75 text-zinc-300">
+          Hand L/R • Pinch/Faust = Schuss
+        </div>
+      </div>
+
+      <!-- Overlay for Start / Pause / Game Over -->
+      <div id="overlay" class="absolute inset-0 bg-black/75 flex flex-col items-center justify-center text-center p-4 space-y-4">
+        <div id="overlayTitle" class="text-2xl sm:text-3xl font-mono font-bold tracking-widest text-[#39ff14]">
+          SPACE INVADERS
+        </div>
+        <div id="overlaySub" class="text-xs sm:text-sm font-mono text-zinc-300 max-w-sm space-y-1">
+          <p>=? MYSTERY &nbsp;|&nbsp; 30 PTS &nbsp;|&nbsp; 20 PTS &nbsp;|&nbsp; 10 PTS</p>
+          <p class="text-zinc-400 pt-1">Tastatur: ← → (A/D) &amp; Leertaste</p>
+          <p class="text-zinc-400">Oder oben „📷 Gesten“ für Webcam-Steuerung</p>
+        </div>
+        <button id="startBtn" type="button" class="px-5 py-2.5 rounded-lg bg-[#39ff14] text-black font-mono font-bold text-sm tracking-wider hover:brightness-110 transition cursor-pointer">
+          SPIEL STARTEN
+        </button>
+      </div>
+    </div>
+
+    <!-- Touch Controls (Mobile / Tablet) -->
+    <div class="flex sm:hidden items-center justify-between gap-2 pt-1 select-none">
+      <div class="flex gap-2">
+        <button id="touchLeft" type="button" class="px-5 py-3 rounded-lg bg-[var(--secondary,#1f293d)] text-[var(--secondary-foreground,#e4e4e7)] font-mono font-bold text-base active:opacity-70">◀</button>
+        <button id="touchRight" type="button" class="px-5 py-3 rounded-lg bg-[var(--secondary,#1f293d)] text-[var(--secondary-foreground,#e4e4e7)] font-mono font-bold text-base active:opacity-70">▶</button>
+      </div>
+      <button id="touchFire" type="button" class="px-6 py-3 rounded-lg bg-[#39ff14] text-black font-mono font-bold text-sm tracking-wider active:opacity-70">FEUER</button>
+    </div>
+
+    <!-- Footer Legend -->
+    <div class="hidden sm:flex items-center justify-between text-xs text-[var(--muted-foreground,#9ca3af)] font-mono pt-1">
+      <span>← / → oder A / D: Bewegen &nbsp;•&nbsp; Leertaste: Schießen &nbsp;•&nbsp; P: Pause</span>
+      <span>1978 Retro + MediaPipe Hands</span>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+
+      const scoreEl = document.getElementById('scoreEl');
+      const hiScoreEl = document.getElementById('hiScoreEl');
+      const livesEl = document.getElementById('livesEl');
+      const waveBadge = document.getElementById('waveBadge');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const startBtn = document.getElementById('startBtn');
+      const pauseBtn = document.getElementById('pauseBtn');
+      const restartBtn = document.getElementById('restartBtn');
+      const soundBtn = document.getElementById('soundBtn');
+      const camBtn = document.getElementById('camBtn');
+      const camStatus = document.getElementById('camStatus');
+      const camStatusText = document.getElementById('camStatusText');
+      const gestureReadout = document.getElementById('gestureReadout');
+      const camBox = document.getElementById('camBox');
+      const camVideo = document.getElementById('camVideo');
+      const camCanvas = document.getElementById('camCanvas');
+      const camCtx = camCanvas.getContext('2d');
+
+      // --- 8-Bit Web Audio Synth ---
+      let audioCtx = null;
+      let soundEnabled = true;
+
+      function ensureAudio() {
+        if (!soundEnabled) return null;
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playTone(freq, duration, type = 'square', gainVal = 0.08, slideTo = null) {
+        const ac = ensureAudio();
+        if (!ac) return;
+        const now = ac.currentTime;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo !== null) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
+        }
+        gain.gain.setValueAtTime(gainVal, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      const marchNotes = [98, 87.31, 82.41, 73.42];
+      let marchIndex = 0;
+      function playMarch() {
+        playTone(marchNotes[marchIndex % 4], 0.07, 'square', 0.06);
+        marchIndex++;
+      }
+      function playShoot() { playTone(880, 0.11, 'square', 0.06, 220); }
+      function playAlienHit() { playTone(320, 0.12, 'sawtooth', 0.07, 90); }
+      function playPlayerHit() { playTone(160, 0.4, 'sawtooth', 0.11, 35); }
+      function playUfoHit() { playTone(620, 0.28, 'triangle', 0.09, 140); }
+
+      // --- Classic Pixel Bitmaps ---
+      const SPRITES = {
+        squid: [
+          ['00011000','00111100','01111110','11011011','11111111','00100100','01011010','10100101'],
+          ['00011000','00111100','01111110','11011011','11111111','01011010','10000001','01000010']
+        ],
+        crab: [
+          ['00100000100','00010001000','00111111100','01101110110','11111111111','10111111101','10100000101','00011011000'],
+          ['00100000100','10010001001','10111111101','11101110111','11111111111','01111111110','00100000100','01000000010']
+        ],
+        octopus: [
+          ['000011110000','011111111110','111111111111','111001100111','111111111111','000110011000','001101101100','110000000011'],
+          ['000011110000','011111111110','111111111111','111001100111','111111111111','001110011100','011001100110','001100001100']
+        ],
+        ufo: [
+          '0000011111100000','0001111111111000','0011111111111100','0110110110110110','1111111111111111','0011100110011100','0001000000001000'
+        ],
+        player: [
+          '0000001000000','0000011100000','0000011100000','0111111111110','1111111111111','1111111111111','1111111111111','1111111111111'
+        ]
+      };
+
+      function drawBitmap(bitmap, x, y, scale, color) {
+        ctx.fillStyle = color;
+        for (let r = 0; r < bitmap.length; r++) {
+          const row = bitmap[r];
+          for (let c = 0; c < row.length; c++) {
+            if (row[c] === '1') {
+              ctx.fillRect(Math.round(x + c * scale), Math.round(y + r * scale), scale, scale);
+            }
+          }
+        }
+      }
+
+      // --- Game State ---
+      let hiScore = 0;
+      try { hiScore = parseInt(localStorage.getItem('si_hiscore') || '0', 10) || 0; } catch (_) {}
+
+      const keys = { left: false, right: false, fire: false };
+      const gestureKeys = { left: false, right: false, fire: false };
+      let state = 'menu';
+      let score = 0;
+      let lives = 3;
+      let wave = 1;
+      let lastTime = 0;
+
+      const player = { x: W / 2 - 20, y: H - 44, w: 39, h: 24, speed: 260, hitTimer: 0 };
+      let playerShot = null;
+      let aliens = [];
+      let alienDir = 1;
+      let alienFrame = 0;
+      let stepTimer = 0;
+      let alienShots = [];
+      let enemyFireTimer = 0;
+      let bunkers = [];
+      let ufo = null;
+      let ufoTimer = 14;
+      let particles = [];
+      let floatingTexts = [];
+
+      function buildBunkers() {
+        bunkers = [];
+        const shape = [
+          '00111111111100','01111111111110','11111111111111','11111111111111',
+          '11111111111111','11111000011111','11110000001111','11100000000111'
+        ];
+        const cell = 4;
+        const bw = shape[0].length * cell;
+        const count = 4;
+        const spacing = (W - count * bw) / (count + 1);
+        for (let i = 0; i < count; i++) {
+          const bx = Math.round(spacing + i * (bw + spacing));
+          const by = H - 110;
+          for (let r = 0; r < shape.length; r++) {
+            for (let c = 0; c < shape[r].length; c++) {
+              if (shape[r][c] === '1') {
+                bunkers.push({ x: bx + c * cell, y: by + r * cell, w: cell, h: cell, alive: true });
+              }
+            }
+          }
+        }
+      }
+
+      function buildWave() {
+        aliens = [];
+        const rows = 5;
+        const cols = 11;
+        const startX = 68;
+        const startY = Math.min(72 + (wave - 1) * 14, 150);
+        const colGap = 42;
+        const rowGap = 34;
+
+        for (let r = 0; r < rows; r++) {
+          let type = 'octopus', pts = 10, color = '#e4e4e7', scale = 3;
+          if (r === 0) { type = 'squid'; pts = 30; color = '#f472b6'; }
+          else if (r === 1 || r === 2) { type = 'crab'; pts = 20; color = '#38bdf8'; }
+          const spriteW = SPRITES[type][0][0].length * scale;
+          const spriteH = SPRITES[type][0].length * scale;
+          for (let c = 0; c < cols; c++) {
+            aliens.push({
+              x: startX + c * colGap + (36 - spriteW) / 2,
+              y: startY + r * rowGap,
+              w: spriteW, h: spriteH, type, pts, color, scale, col: c, row: r, alive: true
+            });
+          }
+        }
+        alienDir = 1;
+        alienFrame = 0;
+        stepTimer = 0;
+        alienShots = [];
+        playerShot = null;
+        enemyFireTimer = 1.1;
+      }
+
+      function updateHud() {
+        scoreEl.textContent = String(score).padStart(4, '0');
+        hiScoreEl.textContent = String(hiScore).padStart(4, '0');
+        livesEl.textContent = Array(Math.max(0, lives)).fill('▲').join(' ') || '—';
+        waveBadge.textContent = `WAVE ${wave}`;
+      }
+
+      function addScore(pts) {
+        score += pts;
+        if (score > hiScore) {
+          hiScore = score;
+          try { localStorage.setItem('si_hiscore', String(hiScore)); } catch (_) {}
+        }
+        updateHud();
+      }
+
+      function spawnBurst(x, y, color, count = 10) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const spd = 40 + Math.random() * 120;
+          particles.push({ x, y, vx: Math.cos(angle) * spd, vy: Math.sin(angle) * spd, life: 0.35 + Math.random() * 0.25, color });
+        }
+      }
+
+      function startNewGame() {
+        ensureAudio();
+        score = 0;
+        lives = 3;
+        wave = 1;
+        player.x = W / 2 - player.w / 2;
+        player.hitTimer = 0;
+        ufo = null;
+        ufoTimer = 12;
+        particles = [];
+        floatingTexts = [];
+        buildBunkers();
+        buildWave();
+        updateHud();
+        state = 'playing';
+        overlay.classList.add('hidden');
+        pauseBtn.textContent = '⏸ Pause';
+      }
+
+      function setPaused(paused) {
+        if (state !== 'playing' && state !== 'paused') return;
+        state = paused ? 'paused' : 'playing';
+        pauseBtn.textContent = paused ? '▶ Weiter' : '⏸ Pause';
+        if (paused) {
+          overlayTitle.textContent = 'PAUSE';
+          overlaySub.innerHTML = '<p>Drücke P oder klicke auf Weiter.</p>';
+          startBtn.textContent = 'WEITERSPIELEN';
+          overlay.classList.remove('hidden');
+        } else {
+          overlay.classList.add('hidden');
+        }
+      }
+
+      function triggerGameOver() {
+        state = 'gameover';
+        overlayTitle.textContent = 'GAME OVER';
+        overlaySub.innerHTML = `<p>Endstand: <strong class="text-white">${score}</strong> Punkte (Wave ${wave})</p>`;
+        startBtn.textContent = 'NOCHMAL SPIELEN';
+        overlay.classList.remove('hidden');
+      }
+
+      function rectsOverlap(a, b) {
+        return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+      }
+
+      function update(dt) {
+        if (state !== 'playing') return;
+
+        const moveLeft = keys.left || gestureKeys.left;
+        const moveRight = keys.right || gestureKeys.right;
+        const doFire = keys.fire || gestureKeys.fire;
+
+        if (player.hitTimer > 0) {
+          player.hitTimer -= dt;
+        } else {
+          if (moveLeft) player.x -= player.speed * dt;
+          if (moveRight) player.x += player.speed * dt;
+          player.x = Math.max(16, Math.min(W - player.w - 16, player.x));
+
+          if (doFire && !playerShot) {
+            playerShot = { x: player.x + player.w / 2 - 2, y: player.y - 10, w: 4, h: 12, vy: -460 };
+            playShoot();
+          }
+        }
+
+        if (playerShot) {
+          playerShot.y += playerShot.vy * dt;
+          if (playerShot.y + playerShot.h < 28) playerShot = null;
+        }
+
+        if (playerShot) {
+          for (const cell of bunkers) {
+            if (cell.alive && rectsOverlap(playerShot, cell)) {
+              cell.alive = false;
+              spawnBurst(cell.x, cell.y, '#39ff14', 4);
+              playerShot = null;
+              break;
+            }
+          }
+        }
+
+        if (!ufo) {
+          ufoTimer -= dt;
+          if (ufoTimer <= 0) {
+            const fromLeft = Math.random() < 0.5;
+            ufo = { x: fromLeft ? -52 : W + 4, y: 34, w: 48, h: 21, vx: fromLeft ? 115 : -115 };
+            ufoTimer = 15 + Math.random() * 10;
+          }
+        } else {
+          ufo.x += ufo.vx * dt;
+          if (ufo.x < -60 || ufo.x > W + 60) {
+            ufo = null;
+          } else if (playerShot && rectsOverlap(playerShot, ufo)) {
+            const bonus = [50, 100, 150, 300][Math.floor(Math.random() * 4)];
+            addScore(bonus);
+            playUfoHit();
+            spawnBurst(ufo.x + ufo.w / 2, ufo.y + ufo.h / 2, '#ef4444', 16);
+            floatingTexts.push({ x: ufo.x + 8, y: ufo.y + 14, text: `+${bonus}`, life: 0.9, color: '#ef4444' });
+            ufo = null;
+            playerShot = null;
+          }
+        }
+
+        const living = aliens.filter(a => a.alive);
+        if (living.length === 0) {
+          wave++;
+          updateHud();
+          buildWave();
+          return;
+        }
+
+        if (playerShot) {
+          for (const a of living) {
+            if (rectsOverlap(playerShot, a)) {
+              a.alive = false;
+              playerShot = null;
+              addScore(a.pts);
+              playAlienHit();
+              spawnBurst(a.x + a.w / 2, a.y + a.h / 2, a.color, 10);
+              break;
+            }
+          }
+        }
+
+        const ratio = living.length / 55;
+        const baseInterval = Math.max(0.18, 0.72 - (wave - 1) * 0.05);
+        const stepInterval = Math.max(0.055, baseInterval * Math.pow(ratio, 0.78));
+
+        stepTimer += dt;
+        if (stepTimer >= stepInterval) {
+          stepTimer = 0;
+          alienFrame = 1 - alienFrame;
+          playMarch();
+
+          const stepX = 10 * alienDir;
+          let hitEdge = false;
+          for (const a of living) {
+            if (a.x + stepX < 14 || a.x + a.w + stepX > W - 14) {
+              hitEdge = true;
+              break;
+            }
+          }
+
+          if (hitEdge) {
+            alienDir *= -1;
+            for (const a of living) {
+              a.y += 18;
+              for (const cell of bunkers) {
+                if (cell.alive && rectsOverlap(a, cell)) cell.alive = false;
+              }
+              if (a.y + a.h >= player.y) {
+                lives = 0;
+                updateHud();
+                triggerGameOver();
+                return;
+              }
+            }
+          } else {
+            for (const a of living) a.x += stepX;
+          }
+        }
+
+        enemyFireTimer -= dt;
+        if (enemyFireTimer <= 0 && living.length > 0) {
+          const bottomByCol = new Map();
+          for (const a of living) {
+            const cur = bottomByCol.get(a.col);
+            if (!cur || a.row > cur.row) bottomByCol.set(a.col, a);
+          }
+          const shooters = Array.from(bottomByCol.values());
+          const shooter = shooters[Math.floor(Math.random() * shooters.length)];
+          alienShots.push({
+            x: shooter.x + shooter.w / 2 - 2,
+            y: shooter.y + shooter.h + 2,
+            w: 4,
+            h: 11,
+            vy: 210 + Math.min(100, (wave - 1) * 18)
+          });
+          enemyFireTimer = Math.max(0.35, 1.15 - (wave - 1) * 0.08 - (1 - ratio) * 0.35);
+        }
+
+        for (let i = alienShots.length - 1; i >= 0; i--) {
+          const s = alienShots[i];
+          s.y += s.vy * dt;
+          if (s.y > H - 14) { alienShots.splice(i, 1); continue; }
+          if (playerShot && rectsOverlap(s, playerShot)) {
+            spawnBurst(s.x, s.y, '#facc15', 5);
+            alienShots.splice(i, 1);
+            playerShot = null;
+            continue;
+          }
+          let hitBunker = false;
+          for (const cell of bunkers) {
+            if (cell.alive && rectsOverlap(s, cell)) {
+              cell.alive = false;
+              spawnBurst(cell.x, cell.y, '#39ff14', 4);
+              hitBunker = true;
+              break;
+            }
+          }
+          if (hitBunker) { alienShots.splice(i, 1); continue; }
+          if (player.hitTimer <= 0 && rectsOverlap(s, player)) {
+            alienShots.splice(i, 1);
+            lives--;
+            playPlayerHit();
+            spawnBurst(player.x + player.w / 2, player.y + player.h / 2, '#39ff14', 18);
+            updateHud();
+            if (lives <= 0) { triggerGameOver(); return; }
+            player.hitTimer = 1.2;
+          }
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+          const t = floatingTexts[i];
+          t.y -= 20 * dt; t.life -= dt;
+          if (t.life <= 0) floatingTexts.splice(i, 1);
+        }
+      }
+
+      function draw() {
+        ctx.fillStyle = '#06080c';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#39ff14';
+        ctx.fillRect(14, H - 14, W - 28, 2);
+
+        for (const cell of bunkers) {
+          if (cell.alive) ctx.fillRect(cell.x, cell.y, cell.w, cell.h);
+        }
+        if (ufo) drawBitmap(SPRITES.ufo, ufo.x, ufo.y, 3, '#ef4444');
+        for (const a of aliens) {
+          if (a.alive) drawBitmap(SPRITES[a.type][alienFrame], a.x, a.y, a.scale, a.color);
+        }
+        if (state !== 'gameover') {
+          const blink = player.hitTimer > 0 && Math.floor(player.hitTimer * 16) % 2 === 0;
+          if (!blink) drawBitmap(SPRITES.player, player.x, player.y, 3, '#39ff14');
+        }
+        if (playerShot) {
+          ctx.fillStyle = '#39ff14';
+          ctx.fillRect(Math.round(playerShot.x), Math.round(playerShot.y), playerShot.w, playerShot.h);
+        }
+        ctx.fillStyle = '#facc15';
+        for (const s of alienShots) ctx.fillRect(Math.round(s.x), Math.round(s.y), s.w, s.h);
+        for (const p of particles) {
+          ctx.fillStyle = p.color;
+          ctx.globalAlpha = Math.max(0, p.life * 2);
+          ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 3);
+        }
+        ctx.globalAlpha = 1;
+        ctx.font = 'bold 14px monospace';
+        for (const t of floatingTexts) {
+          ctx.fillStyle = t.color;
+          ctx.fillText(t.text, Math.round(t.x), Math.round(t.y));
+        }
+      }
+
+      function loop(ts) {
+        const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0);
+        lastTime = ts;
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      // --- Webcam + MediaPipe Hand Gesture Control ---
+      let camEnabled = false;
+      let camStream = null;
+      let handLandmarker = null;
+      let lastDetectTs = 0;
+
+      const HAND_CONNECTIONS = [
+        [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+        [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+        [13,17],[17,18],[18,19],[19,20],[0,17]
+      ];
+
+      async function enableCamera() {
+        camStatus.classList.remove('hidden');
+        camStatusText.textContent = 'Lade Hand-Erkennung & Kamera...';
+        gestureReadout.textContent = '';
+
+        try {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error('Webcam-API in diesem Browser/Kontext nicht verfügbar (Start.bat nutzen).');
+          }
+
+          if (!handLandmarker) {
+            const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+            const fileset = await vision.FilesetResolver.forVisionTasks(
+              'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+            );
+            handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, {
+              baseOptions: {
+                modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+                delegate: 'GPU'
+              },
+              runningMode: 'VIDEO',
+              numHands: 1
+            });
+          }
+
+          camStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+            audio: false
+          });
+          camVideo.srcObject = camStream;
+          await camVideo.play();
+
+          camEnabled = true;
+          camBtn.textContent = '📷 Gesten: AN';
+          camBox.classList.remove('hidden');
+          camStatusText.textContent = 'Kamera aktiv: Hand links/rechts bewegen • Pinch/Faust = Schuss';
+          requestAnimationFrame(processCameraFrame);
+        } catch (err) {
+          disableCamera();
+          camStatus.classList.remove('hidden');
+          camStatusText.textContent = 'Kamera nicht verfügbar: ' + (err && err.message ? err.message : 'Zugriff blockiert');
+          gestureReadout.textContent = 'Tastatur aktiv';
+        }
+      }
+
+      function disableCamera() {
+        camEnabled = false;
+        gestureKeys.left = false;
+        gestureKeys.right = false;
+        gestureKeys.fire = false;
+        camBtn.textContent = '📷 Gesten: AUS';
+        camBox.classList.add('hidden');
+        if (camStream) {
+          camStream.getTracks().forEach(t => t.stop());
+          camStream = null;
+        }
+        camVideo.srcObject = null;
+      }
+
+      function processCameraFrame(ts) {
+        if (!camEnabled || !handLandmarker || camVideo.readyState < 2) {
+          if (camEnabled) requestAnimationFrame(processCameraFrame);
+          return;
+        }
+
+        // Draw mirrored camera frame
+        camCtx.save();
+        camCtx.translate(camCanvas.width, 0);
+        camCtx.scale(-1, 1);
+        camCtx.drawImage(camVideo, 0, 0, camCanvas.width, camCanvas.height);
+        camCtx.restore();
+
+        // Draw left/right zone guides
+        camCtx.strokeStyle = 'rgba(255,255,255,0.22)';
+        camCtx.lineWidth = 1;
+        camCtx.beginPath();
+        camCtx.moveTo(camCanvas.width * 0.38, 0); camCtx.lineTo(camCanvas.width * 0.38, camCanvas.height);
+        camCtx.moveTo(camCanvas.width * 0.62, 0); camCtx.lineTo(camCanvas.width * 0.62, camCanvas.height);
+        camCtx.stroke();
+
+        // Run detection at ~20 FPS
+        if (ts - lastDetectTs >= 45) {
+          lastDetectTs = ts;
+          const result = handLandmarker.detectForVideo(camVideo, performance.now());
+
+          if (result.landmarks && result.landmarks.length > 0) {
+            const lm = result.landmarks[0];
+
+            // Draw skeleton (mirrored X)
+            camCtx.strokeStyle = '#39ff14';
+            camCtx.lineWidth = 2;
+            for (const [a, b] of HAND_CONNECTIONS) {
+              camCtx.beginPath();
+              camCtx.moveTo((1 - lm[a].x) * camCanvas.width, lm[a].y * camCanvas.height);
+              camCtx.lineTo((1 - lm[b].x) * camCanvas.width, lm[b].y * camCanvas.height);
+              camCtx.stroke();
+            }
+
+            // Horizontal palm center (mirrored)
+            const mirroredX = 1 - lm[9].x;
+            gestureKeys.left = mirroredX < 0.38;
+            gestureKeys.right = mirroredX > 0.62;
+
+            // Fire gesture: Pinch (thumb tip 4 & index tip 8 close) OR Fist (3 fingers folded)
+            const pinchDist = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+            const isPinch = pinchDist < 0.065;
+            const isFist = lm[8].y > lm[6].y && lm[12].y > lm[10].y && lm[16].y > lm[14].y;
+            gestureKeys.fire = isPinch || isFist;
+
+            const dirTxt = gestureKeys.left ? '◀ LINKS' : gestureKeys.right ? 'RECHTS ▶' : '● MITTE';
+            gestureReadout.textContent = gestureKeys.fire ? `${dirTxt} + FEUER!` : dirTxt;
+          } else {
+            gestureKeys.left = false;
+            gestureKeys.right = false;
+            gestureKeys.fire = false;
+            gestureReadout.textContent = 'Keine Hand';
+          }
+        }
+
+        requestAnimationFrame(processCameraFrame);
+      }
+
+      camBtn.addEventListener('click', () => {
+        if (camEnabled) {
+          disableCamera();
+          camStatus.classList.add('hidden');
+        } else {
+          enableCamera();
+        }
+      });
+
+      // --- Keyboard & Touch Input ---
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') { keys.left = true; e.preventDefault(); }
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') { keys.right = true; e.preventDefault(); }
+        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+          keys.fire = true;
+          e.preventDefault();
+          if (state === 'menu' || state === 'gameover') startNewGame();
+        }
+        if (e.code === 'KeyP') {
+          if (state === 'playing') setPaused(true);
+          else if (state === 'paused') setPaused(false);
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') keys.fire = false;
+      });
+
+      function bindHold(id, keyName) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const on = (e) => { e.preventDefault(); keys[keyName] = true; };
+        const off = (e) => { e.preventDefault(); keys[keyName] = false; };
+        el.addEventListener('touchstart', on, { passive: false });
+        el.addEventListener('touchend', off, { passive: false });
+        el.addEventListener('touchcancel', off, { passive: false });
+        el.addEventListener('mousedown', on);
+        el.addEventListener('mouseup', off);
+        el.addEventListener('mouseleave', off);
+      }
+      bindHold('touchLeft', 'left');
+      bindHold('touchRight', 'right');
+      bindHold('touchFire', 'fire');
+
+      startBtn.addEventListener('click', () => {
+        if (state === 'paused') setPaused(false);
+        else startNewGame();
+      });
+      pauseBtn.addEventListener('click', () => {
+        if (state === 'playing') setPaused(true);
+        else if (state === 'paused') setPaused(false);
+      });
+      restartBtn.addEventListener('click', startNewGame);
+      soundBtn.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        soundBtn.textContent = soundEnabled ? '🔊 Sound: AN' : '🔇 Sound: AUS';
+        if (soundEnabled) ensureAudio();
+      });
+
+      buildBunkers();
+      buildWave();
+      updateHud();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
